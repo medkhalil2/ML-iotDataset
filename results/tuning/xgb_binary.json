@@ -1,0 +1,123 @@
+{
+ "model": "xgb",
+ "task": "binary",
+ "trials": [
+  {
+   "params": {
+    "subsample": 0.9,
+    "n_estimators": 200,
+    "min_child_weight": 5,
+    "max_depth": 8,
+    "learning_rate": 0.1,
+    "cw": "balanced",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.9863290201860557,
+   "seconds": 1.9
+  },
+  {
+   "params": {
+    "subsample": 0.9,
+    "n_estimators": 200,
+    "min_child_weight": 1,
+    "max_depth": 10,
+    "learning_rate": 0.1,
+    "cw": "none",
+    "colsample_bytree": 1.0
+   },
+   "val_score": 0.9833786588713295,
+   "seconds": 1.9
+  },
+  {
+   "params": {
+    "subsample": 1.0,
+    "n_estimators": 400,
+    "min_child_weight": 5,
+    "max_depth": 12,
+    "learning_rate": 0.1,
+    "cw": "none",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.9828293637265496,
+   "seconds": 3.3
+  },
+  {
+   "params": {
+    "subsample": 0.9,
+    "n_estimators": 600,
+    "min_child_weight": 5,
+    "max_depth": 12,
+    "learning_rate": 0.2,
+    "cw": "balanced",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.9846095879139782,
+   "seconds": 6.5
+  },
+  {
+   "params": {
+    "subsample": 1.0,
+    "n_estimators": 400,
+    "min_child_weight": 5,
+    "max_depth": 8,
+    "learning_rate": 0.1,
+    "cw": "balanced",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.9865568829952304,
+   "seconds": 4.8
+  },
+  {
+   "params": {
+    "subsample": 0.7,
+    "n_estimators": 600,
+    "min_child_weight": 3,
+    "max_depth": 6,
+    "learning_rate": 0.1,
+    "cw": "balanced",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.98583223603454,
+   "seconds": 5.7
+  },
+  {
+   "params": {
+    "subsample": 1.0,
+    "n_estimators": 400,
+    "min_child_weight": 5,
+    "max_depth": 12,
+    "learning_rate": 0.05,
+    "cw": "balanced",
+    "colsample_bytree": 1.0
+   },
+   "val_score": 0.9866180203421685,
+   "seconds": 3.9
+  },
+  {
+   "params": {
+    "subsample": 0.7,
+    "n_estimators": 200,
+    "min_child_weight": 5,
+    "max_depth": 10,
+    "learning_rate": 0.05,
+    "cw": "balanced",
+    "colsample_bytree": 0.8
+   },
+   "val_score": 0.9857066668279582,
+   "seconds": 1.8
+  }
+ ],
+ "best_params": {
+  "subsample": 1.0,
+  "n_estimators": 400,
+  "min_child_weight": 5,
+  "max_depth": 12,
+  "learning_rate": 0.05,
+  "cw": "balanced",
+  "colsample_bytree": 1.0
+ },
+ "val_score_subsample_tuning": 0.9866180203421685,
+ "val_score_full_train": 0.9896001765745979,
+ "full_fit_seconds": 17.6,
+ "device": "cuda"
+}

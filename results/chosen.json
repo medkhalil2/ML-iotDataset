@@ -1,0 +1,38 @@
+{
+ "binary": {
+  "model": "rf",
+  "params": {
+   "n_estimators": 100,
+   "min_samples_leaf": 1,
+   "max_features": 0.5,
+   "max_depth": 20,
+   "cw": "none"
+  },
+  "val_score": 0.9896982383164231,
+  "criterion": "PR-AUC(benign)",
+  "all": {
+   "lgbm": 0.9860173235711169,
+   "rf": 0.9896982383164231,
+   "xgb": 0.9896001765745979
+  }
+ },
+ "family": {
+  "model": "xgb",
+  "params": {
+   "subsample": 0.9,
+   "n_estimators": 600,
+   "min_child_weight": 5,
+   "max_depth": 12,
+   "learning_rate": 0.2,
+   "cw": "balanced",
+   "colsample_bytree": 0.8
+  },
+  "val_score": 0.8961797562558554,
+  "criterion": "macro-F1",
+  "all": {
+   "lgbm": 0.7947549318760958,
+   "rf": 0.8928204503358634,
+   "xgb": 0.8961797562558554
+  }
+ }
+}

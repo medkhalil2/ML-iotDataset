@@ -1,0 +1,6 @@
+data/ciciot/*.csv
+data/ciciot/processed/
+results/models/
+__pycache__/
+.pytest_cache/
+*.pyc
