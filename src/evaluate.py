@@ -1,3 +1,7 @@
+# MY NOTES - evaluate.py
+# Steps 5-6: the ONLY file that reads the test set. Thresholds still come from validation.
+# SAY: "test set read once, after the model choice was frozen. No peeking."
+# This file also holds my security analysis and robustness checks - probably the part that makes my project different from a standard ML exercise.
 """Steps 5-6 - everything that uses the test set: final evaluation, security analysis, noise diagnosis, IAT ablation.
 Thresholds come from validation scores. Run with no arguments for all, or name a step."""
 import json
@@ -49,6 +53,7 @@ def final_evaluation():
         for n in M.NAMES:
             for task in ("binary", "family"):
                 scores[s][task][n] = M.score(joblib.load(MODELS / f"{n}_{task}.joblib"), df[feats], task)
+    # Scores are saved to scores.npz so the later security analysis doesn't re-run the models.
     # keep the scores, the later steps reuse them
     np.savez_compressed(PROC / "scores.npz", **{f"{s}__{t}__{n}": v for s, d in scores.items() for t, dd in d.items() for n, v in dd.items()})
 
@@ -77,6 +82,7 @@ def final_evaluation():
     print(tp.pivot(index="family", columns="model", values="recall").reindex(P.FAMILIES).round(3).to_markdown())
 
 
+# Security analysis: I don't stop at F1. Five questions below: fixed false-alarm rate, per-attack detection, cost, base rate, noise.
 def security_analysis():
     """Step 6 - security analysis: detection at a fixed false-alarm rate, per-attack results, cost, base rate, noise."""
     out = RESULTS / "security"
@@ -90,6 +96,7 @@ def security_analysis():
     NAMES = {"lr": "Logistic Regression", "rf": "Random Forest", "lgbm": "LightGBM", "xgb": "XGBoost"}
     S = lambda split, n: sc[f"{split}__binary__{n}"]
 
+    # Q1: how many attacks do we catch at 1% and 0.1% false alarms? (threshold chosen on validation, applied to test)
     # detection rate at a fixed false-alarm rate (thresholds from validation)
     rows = []
     for n, label in NAMES.items():
@@ -100,6 +107,7 @@ def security_analysis():
     fixed = pd.DataFrame(rows)
     fixed.to_csv(out / "detection_at_fixed_fpr.csv", index=False)
 
+    # Q2: which attacks are hardest to detect? Bars under 90% are drawn in red.
     # per-attack detection (binary model) and per-attack family accuracy (family model)
     thr1 = threshold_at_fpr(S("validation", best)[yv == 0], 0.01)
     st = S("test", best)
@@ -120,6 +128,7 @@ def security_analysis():
     fig.savefig(out / "per_attack_detection.png", dpi=130)
     plt.close(fig)
 
+    # Q3: if a missed attack costs 10x, 100x, 1000x a false alarm, where should the threshold be?
     # cost: pick the threshold that minimises FP + c*FN on validation, then evaluate on test
     rows = []
     for ratio in (1, 10, 100, 1000):
@@ -131,6 +140,7 @@ def security_analysis():
     cost = pd.DataFrame(rows)
     cost.to_csv(out / "cost_analysis.csv", index=False)
 
+    # Q4: base rate. In real networks attacks are rare, so the same false-alarm rate gives far lower precision than the test set suggests.
     # base rate: precision of the alerts if attacks are rare
     rows = []
     for fpr in (0.01, 0.001):
@@ -141,6 +151,8 @@ def security_analysis():
                          "precision": expected_precision(tpr, f, prev), "false_alarms_per_1M_benign_flows": f * 1e6})
     pd.DataFrame(rows).to_csv(out / "base_rate.csv", index=False)
 
+    # Q5: robustness. Random noise only - NOT an adaptive attacker, so I must not claim the model is robust against real evasion.
+    # Honest finding: just 5% noise pushes false alarms up a lot; see noise_diagnosis below for why.
     # robustness: random relative noise on a test sample (not an adaptive attacker; threshold fixed on clean validation)
     samp = test.groupby(LABEL_COL, group_keys=False).sample(frac=0.2, random_state=SEED)
     feats = [c for c in samp.columns if c not in (LABEL_COL, "family", "y_bin")]
@@ -167,6 +179,7 @@ def security_analysis():
     print("\n## base rate\n", pd.read_csv(out / "base_rate.csv").round(4).to_markdown(index=False))
 
 
+# I traced the false-alarm jump to one feature at a time: IAT is the culprit (benign IAT values sit on very specific values).
 def noise_diagnosis():
     """Step 6b - why do false alarms jump to about 50% with 5% noise? Add noise to one feature at a time and see."""
     sc = np.load(PROC / "scores.npz")
@@ -203,6 +216,8 @@ def noise_diagnosis():
     print("benign IAT>1e8 share:", (ben.IAT > 1e8).mean().round(3), " attack IAT in [8.2e7,8.5e7]:", test[(test.y_bin == 1)].IAT.between(8.2e7, 8.5e7).mean().round(3))
 
 
+# IAT ablation: retrain with all features, without IAT, and with IAT only. If IAT-only already does well, it is a shortcut
+# tied to how the dataset was captured, not necessarily real attack behaviour. SAY this limitation openly.
 def iat_ablation():
     """Step 7b - is IAT a shortcut? Retrain XGBoost with all features, without IAT and with IAT only"""
     train, val, test = (pd.read_parquet(PROC / f"{s}.parquet") for s in ("train", "validation", "test"))

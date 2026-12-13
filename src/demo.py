@@ -1,3 +1,8 @@
+# MY NOTES - demo.py
+# The live demo for the defense. It loads the models I already froze (nothing is retrained here)
+# and scores a few random test flows, so the audience sees an ALERT / ok verdict plus the predicted attack family.
+# SAY: "two models cooperate: a detector (attack or not) and a family classifier (which kind of attack)".
+# SAY: "scoring a batch takes a few milliseconds, which is why this could run on a gateway".
 """Small demo: score some flows with the saved models (random forest detector, XGBoost family classifier).
 Usage: python src/demo.py [--n 12] [--seed 1] [--csv path]
 Without --csv it samples flows from the processed test split."""
@@ -21,16 +26,20 @@ ap.add_argument("--seed", type=int, default=1)
 ap.add_argument("--csv", type=str, default=None, help="raw CICIoT2023-format CSV (46 feature columns)")
 a = ap.parse_args()
 
+# The model choice comes from chosen.json (decided on validation data), not from me picking my favourite after seeing test results.
 plan = joblib.load(PROC / "prep.joblib")["plan"]
 chosen = json.loads((RESULTS / "chosen.json").read_text())
 det = joblib.load(MODELS / f"{chosen['binary']['model']}_binary.joblib")
 fam = joblib.load(MODELS / f"{chosen['family']['model']}_family.joblib")
+# XGBoost was trained on my GPU; the demo runs on CPU so it works on any laptop (including the jury's).
 if hasattr(fam, "set_params") and chosen["family"]["model"] == "xgb":
     fam.set_params(device="cpu")
+# 0.5 = default decision threshold. In the report I also show other thresholds (fixed 1% false-alarm rate, cost-based).
 THRESH = 0.5
 
 df = pd.read_csv(a.csv) if a.csv else pd.read_parquet(PROC / "test.parquet")
 df = df.sample(min(a.n, len(df)), random_state=a.seed)
+# Same columns the models were trained on (plan.kept = after dropping constant and duplicated features).
 X = df[plan.kept].astype("float32")
 t = time.perf_counter()
 p_attack = det.predict_proba(X)[:, 1]

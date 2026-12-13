@@ -1,3 +1,6 @@
+# MY NOTES - metrics.py
+# Evaluation helpers. Accuracy would be misleading here (97% attacks), so I report precision, recall, F1,
+# PR-AUC, ROC-AUC, confusion matrices, and security-style numbers (detection rate at a fixed false-alarm rate).
 """Metrics, plots and security operating-point helpers. Binary: 1 = attack (positive), 0 = benign.
 An alert is raised when the attack score is above a threshold."""
 import matplotlib
@@ -11,6 +14,7 @@ from sklearn.metrics import (average_precision_score, confusion_matrix, f1_score
 
 
 # ---- metrics and plots
+# fpr = false-alarm rate = benign flows wrongly flagged. In a SOC, too many false alarms is what makes a detector unusable.
 def metrics(y_true, y_score, threshold: float = 0.5) -> dict:
     """Binary metrics from attack scores. PR-AUC is given for both classes because attacks
     are ~97% of rows, which makes PR-AUC(attack) uninformative."""
@@ -87,6 +91,8 @@ def plot_curves(y_true, scores: dict, path, title: str) -> None:
     plt.close(fig)
 
 
+# SAY: "a security team doesn't ask for F1, it asks: how many attacks do I catch if I accept 1% false alarms?"
+# I pick the threshold on VALIDATION benign scores and then apply it to test, so the test set never chooses anything.
 # ---- security operating points
 def threshold_at_fpr(benign_scores, fpr: float) -> float:
     """Smallest threshold whose false-positive rate on these benign scores is <= fpr (alert if score > thr)."""
@@ -106,12 +112,14 @@ def recall_at_fpr(y_true, y_score, fpr: float) -> float:
     return rate_at_threshold(y_true, y_score, thr)[0]
 
 
+# Base-rate argument: even a small false-alarm rate gives many false alerts when real attacks are rare (precision collapses).
 def expected_precision(tpr: float, fpr: float, attack_prevalence: float) -> float:
     """Precision of an alert stream if a fraction `attack_prevalence` of flows are attacks."""
     tp, fp = tpr * attack_prevalence, fpr * (1.0 - attack_prevalence)
     return tp / (tp + fp) if tp + fp else 0.0
 
 
+# Cost-based threshold: a missed attack (FN) usually costs more than a false alarm (FP), so I search the threshold that minimises FP + c*FN.
 def best_cost_threshold(y_true, y_score, c_fn: float, c_fp: float = 1.0) -> float:
     """Threshold minimising c_fp*FP + c_fn*FN, searched over the observed score values."""
     y_true, y_score = np.asarray(y_true), np.asarray(y_score)

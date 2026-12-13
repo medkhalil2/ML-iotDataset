@@ -1,5 +1,9 @@
-"""Steps 7-8 - explainability (SHAP and importances) and the latency / size benchmark with compressed models.
-Run with no arguments for both, or name a step (explain, benchmark)."""
+# MY NOTES - analysis.py
+# Steps 7-8: explainability (SHAP) and the deployment benchmark.
+# a detector that can't be explained is hard to trust. that's why I used SHAP
+#  to show which features push a 
+# flow towards attack or benign, and which features each attack family is recognised by.
+
 import copy
 import gc
 import json
@@ -26,7 +30,8 @@ from src.models import latency_ms_per_1k, single_flow_ms, size_mb
 
 
 def explain():
-    """Step 7 - explainability: SHAP values (from XGBoost's own contributions) on a class-balanced validation sample,"""
+    
+    # I use a sample of up to 1000 flows per label from VALIDATION (not test) so rare attacks also show up in the plots.
     out = RESULTS / "explain"
     out.mkdir(exist_ok=True)
     val = pd.read_parquet(PROC / "validation.parquet")
@@ -44,6 +49,7 @@ def explain():
     # binary model (attack vs benign)
     est_b, cb = contribs("binary")
     sb = cb[:, :-1]
+    # Beeswarm plot: which features push a flow towards ATTACK and by how much.
     shap.summary_plot(sb, X, show=False, max_display=15)
     plt.title("SHAP, XGBoost binary (positive = pushes towards ATTACK)")
     plt.tight_layout()
@@ -52,6 +58,7 @@ def explain():
     imp = pd.DataFrame({"mean_abs_shap": np.abs(sb).mean(0)}, index=feats)
     imp["xgb_gain"] = pd.Series(est_b.get_booster().get_score(importance_type="total_gain")).reindex(feats).fillna(0)
     imp["xgb_gain"] /= imp["xgb_gain"].sum()
+    # Three independent importance measures (SHAP, XGBoost gain, RF impurity). If they agree, the conclusion is more trustworthy.
     rf = joblib.load(MODELS / "rf_binary.joblib")
     imp["rf_impurity"] = rf.feature_importances_
     imp = imp.sort_values("mean_abs_shap", ascending=False)
@@ -61,11 +68,14 @@ def explain():
     plt.savefig(out / "importance_comparison_binary.png", dpi=130)
     plt.close()
 
+    # Per-family SHAP: what each attack type is recognised by (e.g. scans vs floods use different features).
     # 8-class model: mean |SHAP| of each class's own score, per feature
     est_f, cf = contribs("family")
     cf = cf[:, :, :-1]  # (n, 8, F)
     mat = pd.DataFrame({fm: np.abs(cf[fam == fm, i, :]).mean(0) for i, fm in enumerate(P.FAMILIES)}, index=feats)
     mat.to_csv(out / "feature_importance_family.csv")
+    # IAT (inter-arrival time) dominates everything. I exclude it from this plot so the other features become visible,
+    # and I test whether IAT is a shortcut in evaluate.py (iat_ablation). Likely jury question!
     top = mat.drop(index="IAT").max(axis=1).sort_values(ascending=False).head(15).index  # IAT excluded: it dominates every class (see tables)
     fig, ax = plt.subplots(figsize=(8, 7))
     norm = mat.loc[top] / mat.loc[top].max(axis=0)
@@ -83,12 +93,15 @@ def explain():
     for fm in P.FAMILIES:
         print(fm, mat[fm].sort_values(ascending=False).head(5).round(3).to_dict())
 
+    # Windows quirk I ran into: Python crashed at exit with GPU models still alive, so I free them explicitly.
     # free the GPU models before exiting; without this Python crashed on shutdown here (Windows)
 
     del est_b, est_f, rf
     gc.collect()
 
 
+# Benchmark: for a small IoT gateway, accuracy is not enough - latency and model size matter too.
+# I compare the full models with compressed versions (fewer trees, fewer features).
 def benchmark():
     """Step 8 - latency and size of each model, plus smaller variants for constrained gateways."""
     prep = joblib.load(PROC / "prep.joblib")
@@ -119,6 +132,7 @@ def benchmark():
     variants["LightGBM (600 trees)"] = (allf, lambda X: lg.predict_proba(X)[:, 1], lg, 600)
     xg = load("xgb", cpu=True)
     variants["XGBoost (400 trees, depth 12)"] = (allf, lambda X: xg.predict_proba(X)[:, 1], xg, 400)
+    # Compression ideas: keep only 20 RF trees, the first 100 XGBoost rounds, or retrain on the top-10 / top-5 SHAP features.
     # smaller variants
     rf_small = copy.copy(rf)
     rf_small.estimators_ = rf.estimators_[:20]
@@ -137,6 +151,7 @@ def benchmark():
     rows = []
     for name, (fs, pred, obj, ntrees) in variants.items():
         Xv, Xt = val[allf], test[allf]
+        # Every variant gets: size, speed per 1000 flows, speed per single flow, F1 and detection at 1% false alarms.
         sv, st = pred(Xv), pred(Xt)
         thr = threshold_at_fpr(sv[yv == 0], 0.01)
         tpr, fpr = rate_at_threshold(yt, st, thr)

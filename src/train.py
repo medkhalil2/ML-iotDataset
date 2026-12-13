@@ -1,3 +1,6 @@
+# MY NOTES - train.py
+# Steps 3-4: baselines, then tuning. The test set is NOT touched here (only validation), which keeps my final test result honest.
+#the baseline tells me how much the fancy models actually add.
 """Steps 3-4 - baselines, then tuning of random forest, LightGBM and XGBoost. Neither step reads the test set.
 Run with no arguments for both, or name a step (baseline, tune)."""
 import json
@@ -39,7 +42,9 @@ def baseline():
 
     # binary task
     t = time.time()
+    # Dumb baseline: always predict "attack". It scores high accuracy because of the imbalance - good example for why accuracy is a bad metric here.
     res["binary_majority"] = metrics(val["y_bin"], np.full(len(val), float(train["y_bin"].mode()[0])))  # predict the majority class (attack) for every flow
+    # Logistic regression = my simple, explainable baseline (needs the scaled / log-transformed features).
     lr = LogisticRegression(max_iter=300, class_weight="balanced", random_state=SEED, n_jobs=-1)
     lr.fit(Xtr, train["y_bin"])
     score = lr.predict_proba(Xva)[:, 1]
@@ -88,9 +93,11 @@ def tune():
         return df["y_bin"].to_numpy() if task == "binary" else df["family"].map(fidx).to_numpy()
 
 
+    # Tuning on only a third of validation to save time; the final fits are then scored on the full validation set.
     # tune on a third of validation to save time; score the final fits on all of it
     val_tune = val.groupby(LABEL_COL, group_keys=False).sample(frac=0.34, random_state=SEED)
 
+    # XGBoost on my GPU if CUDA works, otherwise CPU. The tiny fit is just a probe.
     # use the GPU for XGBoost when there is one
     try:
         xgb.XGBClassifier(device="cuda", tree_method="hist", n_estimators=2).fit(np.random.rand(50, 3), np.arange(50) % 2)
@@ -102,11 +109,13 @@ def tune():
     for task in tasks:
         ys, yvt, yv, yt = target(sub, task), target(val_tune, task), target(val, task), target(train, task)
         for name in M.NAMES:
+            # Resumable: if a model's JSON already exists, skip it, so an interrupted ~1.5 h run can restart without redoing finished tuning.
             done = tdir / f"{name}_{task}.json"
             if done.exists():
                 print("skip", name, task, flush=True)
                 continue
             trials = []
+            # Random search (not grid): same budget explores more of the space. Each trial trains on the 500k subsample.
             for i, params in enumerate(ParameterSampler(M.SPACES[name], M.N_ITER[name], random_state=SEED)):
                 t = time.time()
                 est = M.fit(name, params, sub[feats], ys, device)
@@ -115,6 +124,7 @@ def tune():
                 print(f"{task} {name} trial {i}: {sc:.4f} ({trials[-1]['seconds']}s) {params}", flush=True)
             best = max(trials, key=lambda r: r["val_score"])
             t = time.time()
+            # Best setting is re-trained on the FULL train set, then saved to results/models/.
             est = M.fit(name, best["params"], train[feats], yt, device)
             fit_s = round(time.time() - t, 1)
             full = M.selection_score(task, yv, M.score(est, val[feats], task))
@@ -124,6 +134,7 @@ def tune():
                                         "full_fit_seconds": fit_s, "device": device if name == "xgb" else "cpu"}, indent=1))
             print(f"== {task} {name}: best tuning {best['val_score']:.4f}, full-train validation {full:.4f} ({fit_s}s)", flush=True)
 
+    # Model selection uses validation scores only. The winner per task is frozen in chosen.json BEFORE I ever look at test.
     # pick the best model per task (validation scores only)
     rows, chosen = [], {}
     for task in ("binary", "family"):
@@ -141,6 +152,7 @@ def tune():
         (RESULTS / "chosen.json").write_text(json.dumps(chosen, indent=1))
         print(json.dumps(chosen, indent=1))
 
+    # Learning curve: does the model still improve with more data, or has it plateaued? (useful answer to "would more data help?")
     # learning curve of the chosen model: validation score vs share of train
     if len(chosen) == 2:
         fig, axes = plt.subplots(1, 2, figsize=(10, 4))

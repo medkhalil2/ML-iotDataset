@@ -1,3 +1,6 @@
+# MY NOTES - models.py
+# One place that defines my 3 tree models (Random Forest, LightGBM, XGBoost) and what I search for each.
+# SAY: "I compared three families of tree ensembles against a logistic-regression baseline".
 """Model builders, search spaces and fit/score helpers for random forest, LightGBM and XGBoost,
 plus the latency and size helpers used in the deployment benchmark.
 
@@ -16,6 +19,7 @@ from sklearn.utils.class_weight import compute_sample_weight
 
 from src.data import SEED
 
+# cw = class weighting. I treat it as a hyper-parameter: let validation decide if "balanced" helps.
 CW = ["none", "balanced"]
 SPACES = {
     "rf": {"n_estimators": [100, 150], "max_depth": [None, 20, 30], "min_samples_leaf": [1, 2, 5],
@@ -26,6 +30,7 @@ SPACES = {
     "xgb": {"n_estimators": [200, 400, 600], "max_depth": [6, 8, 10, 12], "learning_rate": [0.05, 0.1, 0.2],
             "subsample": [0.7, 0.9, 1.0], "colsample_bytree": [0.6, 0.8, 1.0], "min_child_weight": [1, 3, 5], "cw": CW},
 }
+# Number of random-search trials per model (kept small because each trial is slow on 500k rows).
 N_ITER = {"rf": 6, "lgbm": 10, "xgb": 8}
 NAMES = ("rf", "lgbm", "xgb")
 
@@ -55,6 +60,8 @@ def score(est, X, task: str) -> np.ndarray:
     return p[:, 1] if task == "binary" else p
 
 
+# Why PR-AUC on the BENIGN class? Attacks are ~97% of flows, so PR-AUC on attacks is almost always near 1 and tells nothing.
+# The benign class is the rare, informative one. For the 8-class task I use macro-F1 so small families count as much as big ones.
 def selection_score(task: str, y_true, s) -> float:
     """Validation criterion: binary -> PR-AUC of the benign (minority) class; family -> macro-F1."""
     y_true = np.asarray(y_true)
@@ -63,6 +70,7 @@ def selection_score(task: str, y_true, s) -> float:
     return float(f1_score(y_true, s.argmax(1), average="macro"))
 
 
+# Deployment benchmark helpers: can this run on a small IoT gateway? I measure speed (batch and per flow) and file size.
 # ---- latency and size (deployment benchmark)
 def latency_ms_per_1k(predict, X, repeats: int = 5) -> float:
     """Median wall-clock ms to score 1000 flows in one batch (CPU)."""

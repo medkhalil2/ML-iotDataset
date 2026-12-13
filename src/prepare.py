@@ -1,3 +1,9 @@
+# MY NOTES - prepare.py
+# Steps 1-2: EDA and preprocessing. This is where I found the main problems of the dataset:
+#   - heavy class imbalance (attacks ~97% of flows),
+#   - many exact duplicates and train/test overlap (leakage),
+#   - constant and highly correlated features.
+#  I spent time here because good preprocessing matters more than the choice of model.
 """Steps 1-2 - exploratory analysis and preprocessing. Run with no arguments for both, or name a step (explore, preprocess_data)."""
 import json
 import sys
@@ -23,7 +29,6 @@ from src.data import LABEL_COL, PROC, RESULTS, SEED, SPLITS, load_split
 
 
 def explore():
-    """Step 1 - exploratory analysis of the three splits. Writes results/eda_summary.md and results/eda/."""
     out = RESULTS / "eda"
     out.mkdir(parents=True, exist_ok=True)
     lines = ["# EDA summary (CICIoT2023)\n"]
@@ -99,6 +104,7 @@ def preprocess_data():
     PROC.mkdir(parents=True, exist_ok=True)
     rep = ["# Preprocessing report\n"]
 
+    # Order matters: clean -> dedup/leakage removal -> labels -> feature selection -> scaler -> subsample. Each fitted on train only.
     # load, drop NaN/inf rows
     raw = {n: load_split(n) for n in ("train", "validation", "test")}
     raw = {n: P.clean_values(d) for n, d in raw.items()}
@@ -117,6 +123,7 @@ def preprocess_data():
     assert not np.isin(P.row_hash(val), tr_h).any() and not np.isin(P.row_hash(test), tr_h).any()
     rep.append("- leakage check passed: no val/test feature vector occurs in train")
 
+    # Create both targets once: "family" (8 classes) and "y_bin" (attack = 1).
     # fine labels -> 8 families and a binary target
     feat_cols = [c for c in train.columns if c != LABEL_COL]
     for d in (train, val, test):
@@ -145,6 +152,8 @@ def preprocess_data():
     rep += ["\n## 5. Tuning subsample (stratified by fine label, min 500/class)",
             f"- {len(sub):,} rows; attack share {sub['y_bin'].mean():.2%}"]
 
+    # I compared 4 ways to handle imbalance (nothing, class weights, undersampling, SMOTE) on validation before choosing.
+    # I didn't assume SMOTE is best - I tested it. The results are in imbalance_comparison.csv".
     # compare ways of handling imbalance on the subsample, scored on validation (binary, LightGBM)
     Xs, ys = sub[plan.kept], sub["y_bin"]
     Xv, yv = val[plan.kept], val["y_bin"]

@@ -1,3 +1,7 @@
+# MY NOTES - data.py
+# Shared helpers used by every step. The most important idea of my project lives here: NO LEAKAGE.
+# Anything learned from data (dropped columns, scaler) is fitted on the TRAIN split only.
+# I removed duplicates and any validation/test flow that also appears in train (about 29%), otherwise my scores would be inflated.
 """Paths, raw data loading and preprocessing helpers for CICIoT2023.
 Anything learned from the data (dropped columns, scaler) is fitted on train only.
 """
@@ -8,6 +12,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 
+# Seed 42 everywhere so my results are reproducible if someone re-runs them.
 # ---- paths and constants
 SEED = 42
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +25,7 @@ SPLITS = ("train", "validation", "test")
 
 
 # ---- loading
+# float32 instead of float64: the dataset is ~2.3 GB, this halves the memory so it fits on my machine.
 def load_split(name: str, nrows: int | None = None) -> pd.DataFrame:
     """Read data/ciciot/<name>.csv: float32 features, string label."""
     path = RAW / f"{name}.csv"
@@ -31,6 +37,9 @@ def load_split(name: str, nrows: int | None = None) -> pd.DataFrame:
 # ---- preprocessing
 BENIGN = "BenignTraffic"
 
+# The dataset has 34 fine attack labels. I grouped them into 8 families (DDoS, DoS, Mirai, Recon, Spoofing, Web,
+# BruteForce, Benign) because many fine labels are almost the same traffic pattern and are hard to separate.
+# SAY: "two tasks: binary (benign vs attack) and 8-class family classification".
 _FAMILIES = {
     "DDoS": [
         "DDoS-ACK_Fragmentation", "DDoS-HTTP_Flood", "DDoS-ICMP_Flood", "DDoS-ICMP_Fragmentation",
@@ -57,11 +66,13 @@ def to_family(labels: pd.Series) -> pd.Series:
     return labels.map(LABEL_MAP)
 
 
+# Binary target: 1 = attack, 0 = benign. Attack is the "positive" class everywhere in my code.
 def to_binary(labels: pd.Series) -> pd.Series:
     """1 = attack, 0 = benign."""
     return (labels != BENIGN).astype("int8")
 
 
+# Safety net: EDA found no NaN/inf, but I kept this check so the pipeline fails loudly if the data ever changes.
 def clean_values(df: pd.DataFrame) -> pd.DataFrame:
     """Replace +-inf by NaN, then drop rows with any NaN feature."""
     feats = [c for c in df.columns if c != LABEL_COL]
@@ -70,12 +81,15 @@ def clean_values(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[~bad] if bad.any() else df
 
 
+# I hash only the features (not the label) so that identical flows labelled differently are also caught as duplicates.
 def row_hash(df: pd.DataFrame) -> np.ndarray:
     """64-bit hash of the feature vector only (label excluded)."""
     feats = [c for c in df.columns if c != LABEL_COL]
     return pd.util.hash_pandas_object(df[feats], index=False).to_numpy()
 
 
+# KEY STEP for the defense: this is my leakage control. First remove duplicates inside each split,
+# then remove val/test flows that exist in train. The data has no timestamps, so a time-based split was impossible.
 def dedup_splits(train, val, test):
     """Drop in-split exact duplicates, then drop val/test rows whose feature vector occurs in train.
 
@@ -104,6 +118,8 @@ class FeaturePlan:
     log_cols: list = field(default_factory=list)  # heavy-tailed, non-negative: log1p for linear model
 
 
+# Feature selection: drop constant columns, then greedily drop columns correlated above 0.95 with one I already kept.
+# Also find heavy-tailed columns (skew > 5): they get log1p, but only for the linear model.
 def fit_feature_plan(train: pd.DataFrame, corr_thresh: float = 0.95, skew_thresh: float = 5.0,
                      sample: int = 500_000) -> FeaturePlan:
     feats = [c for c in train.columns if c != LABEL_COL]
@@ -123,6 +139,7 @@ def fit_feature_plan(train: pd.DataFrame, corr_thresh: float = 0.95, skew_thresh
     return FeaturePlan(kept, const, dropped, log_cols)
 
 
+# Trees don't care about scale or skew, so this transform is only for logistic regression.
 def linear_transform(X: pd.DataFrame, plan: FeaturePlan) -> np.ndarray:
     """log1p on heavy-tailed columns; used only for the linear model."""
     X = X[plan.kept].astype("float32").copy()
@@ -134,6 +151,7 @@ def fit_scaler(train_X: pd.DataFrame, plan: FeaturePlan) -> StandardScaler:
     return StandardScaler().fit(linear_transform(train_X, plan))
 
 
+# Tuning on all of train would take hours. I take ~500k rows but guarantee at least 500 per class so rare attacks stay represented.
 def stratified_subsample(df: pd.DataFrame, n_total: int = 500_000, min_per_class: int = 500) -> pd.DataFrame:
     """Proportional by fine label, but at least `min_per_class` rows (or all) per class."""
     frac = n_total / len(df)
